@@ -366,18 +366,6 @@ export default function HubPage() {
             ))}
           </div>
         </section>
-
-        {/* Footer */}
-        <div className="px-4 sm:px-6 lg:px-12 py-8 border-t border-white/[0.04]">
-          <div className="flex items-center justify-between opacity-20">
-            <span className="text-[9px] font-medium tracking-wider uppercase text-white/50">Powering the future of learning</span>
-            <div className="flex gap-8">
-              {["OpenAI", "Notion", "Figma"].map((name) => (
-                <span key={name} className="text-[10px] font-semibold tracking-tight text-white/40">{name}</span>
-              ))}
-            </div>
-          </div>
-        </div>
       </main>
 
       <CreateSessionModal

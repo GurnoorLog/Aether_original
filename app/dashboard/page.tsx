@@ -271,19 +271,6 @@ export default function DashboardPage() {
 
         </div>
 
-        {/* Ticker */}
-        <div className="mt-auto p-6 sm:p-8 lg:p-12 border-t border-white/5 bg-black">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 sm:gap-0 opacity-30 grayscale">
-            <span className="text-[10px] font-bold tracking-widest">TRUSTED BY STUDENTS AT</span>
-            <div className="flex flex-wrap gap-4 sm:gap-6 lg:gap-12">
-              <span className="font-bold tracking-tighter">OpenAI</span>
-              <span className="font-bold tracking-tighter">Notion</span>
-              <span className="font-bold tracking-tighter">Figma</span>
-              <span className="font-bold tracking-tighter">Github</span>
-            </div>
-          </div>
-        </div>
-
       </main>
 
       <SidebarRight />
