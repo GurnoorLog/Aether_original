@@ -67,3 +67,5 @@ opencode.json
 AGENTS.md
 CLAUDE.md
 skills-lock.json
+
+.env*

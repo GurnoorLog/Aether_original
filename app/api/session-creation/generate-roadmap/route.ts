@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
+export const maxDuration = 60;
+
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 
 function extractSubject(input: string): string {
@@ -61,17 +63,65 @@ Return a JSON object with:
 Return ONLY the JSON object, no markdown, no explanation.`;
 
   try {
+    const result = await generateRoadmapWithRetry(prompt, subject, objectives);
+    return NextResponse.json(result);
+  } catch (err) {
+    console.error("Roadmap generation failed after retries:", err);
+    return NextResponse.json(
+      {
+        error:
+          "We couldn't generate your personalized roadmap right now. Please try again — your session was not created.",
+      },
+      { status: 502 }
+    );
+  }
+}
+
+async function generateRoadmapWithRetry(
+  prompt: string,
+  subject: string,
+  objectives: string,
+  maxAttempts = 3
+): Promise<{ title: string; modules: unknown[] }> {
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const generated = await callGemini(prompt);
+      return { title: generated.title || `${subject} Roadmap`, modules: generated.modules };
+    } catch (err) {
+      lastErr = err;
+      console.warn(`Roadmap attempt ${attempt}/${maxAttempts} failed:`, err);
+    }
+  }
+  throw lastErr ?? new Error("All roadmap generation attempts failed");
+}
+
+async function callGemini(prompt: string): Promise<{ title: string; modules: unknown[] }> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25000);
+
+  try {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.7, maxOutputTokens: 4096 },
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 4096,
+            responseMimeType: "application/json",
+          },
         }),
       }
     );
+
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(`Gemini HTTP ${res.status}: ${body.slice(0, 300)}`);
+    }
 
     const data = await res.json();
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
@@ -79,65 +129,16 @@ Return ONLY the JSON object, no markdown, no explanation.`;
     const cleaned = text.replace(/```(?:json)?\s*/g, "").trim();
     const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
-      console.error("Roadmap: no JSON in Gemini response:", text.slice(0, 500));
-      const modules = getDefaultModules(subject, objectives);
-      return NextResponse.json({ title: `${subject} Roadmap`, modules });
+      throw new Error("No JSON in Gemini response: " + text.slice(0, 500));
     }
 
     const parsed = JSON.parse(jsonMatch[0]);
-    const modules = parsed.modules || parsed;
-    const title = parsed.title || `${subject} Roadmap`;
-    return NextResponse.json({ title, modules });
-  } catch (err) {
-    console.error("Roadmap generation failed:", err);
-    return NextResponse.json({ modules: getDefaultModules(subject, objectives) });
+    const modules = Array.isArray(parsed.modules) ? parsed.modules : Array.isArray(parsed) ? parsed : null;
+    if (!modules || modules.length === 0) {
+      throw new Error("Gemini returned no modules");
+    }
+    return { title: parsed.title || "", modules };
+  } finally {
+    clearTimeout(timeout);
   }
-}
-
-function getDefaultModules(subject: string, _objectives?: string) {
-  return [
-    {
-      title: `Introduction to ${subject}`,
-      status: "completed",
-      description: `Core concepts and foundational principles of ${subject}.`,
-      learning_objectives: `- Understand the fundamental concepts\n- Identify key terminology and principles`,
-      key_concepts: `fundamentals, core principles, terminology`,
-      lessons: [
-        { title: "Core Concepts", description: "Learn the essential concepts and vocabulary.", duration_minutes: 15, key_topics: ["definitions", "basic concepts"] },
-        { title: "Foundational Principles", description: "Understand the building blocks.", duration_minutes: 20, key_topics: ["principles", "framework"] },
-      ],
-    },
-    {
-      title: `${subject} in Practice`,
-      status: "current",
-      description: `Applying ${subject} concepts to real-world scenarios.`,
-      learning_objectives: `- Apply concepts to practical problems\n- Develop analytical skills`,
-      key_concepts: `application, analysis, practical methods`,
-      lessons: [
-        { title: "Practical Applications", description: "Putting theory into practice.", duration_minutes: 20, key_topics: ["applications", "practice"] },
-        { title: "Case Studies", description: "Analyze real-world examples.", duration_minutes: 25, key_topics: ["case studies", "analysis"] },
-      ],
-    },
-    {
-      title: `Advanced ${subject}`,
-      status: "locked",
-      description: `Diving deeper into complex aspects of ${subject}.`,
-      learning_objectives: `- Master advanced concepts\n- Solve complex problems`,
-      key_concepts: `advanced theory, complex problem-solving, synthesis`,
-      lessons: [
-        { title: "Advanced Concepts", description: "Explore complex theoretical frameworks.", duration_minutes: 25, key_topics: ["theory", "advanced concepts"] },
-        { title: "Expert Workshop", description: "Tackle challenging problems.", duration_minutes: 30, key_topics: ["workshop", "advanced problems"] },
-      ],
-    },
-    {
-      title: `${subject} Mastery`,
-      status: "locked",
-      description: `Achieving expert-level understanding of ${subject}.`,
-      learning_objectives: `- Demonstrate expert-level understanding\n- Synthesize and evaluate knowledge`,
-      key_concepts: `expertise, synthesis, evaluation`,
-      lessons: [
-        { title: "Expert Synthesis", description: "Synthesize all knowledge comprehensively.", duration_minutes: 20, key_topics: ["synthesis", "mastery"] },
-      ],
-    },
-  ];
 }

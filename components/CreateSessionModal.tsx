@@ -205,6 +205,9 @@ export default function CreateSessionModal({ open, onClose, subjects: existingSu
       });
 
       const data = await res.json();
+      if (!res.ok || data.error) {
+        throw new Error(data?.error || "Roadmap generation failed");
+      }
       if (data.modules && data.modules.length > 0) {
         // 4. Update session title with AI-generated name
         if (data.title) {
